@@ -3,7 +3,7 @@ import { LEVELS } from './levels.ts';
 import { Game } from './logic/game.ts';
 import { isStuck, isWon } from './logic/rules.ts';
 import { deviceStore, loadProgress, saveProgress } from './logic/storage.ts';
-import { BoardView } from './ui/board-view.ts';
+import { BLOCKER_SHOWN_MS, BoardView } from './ui/board-view.ts';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const message = el('message');
@@ -16,6 +16,7 @@ const store = deviceStore();
 const saved = loadProgress(store);
 const cleared = new Set(saved.cleared.filter((id) => LEVELS.some((level) => level.id === id)));
 let canSave = store !== null;
+let messageTimer = 0;
 
 let index = Math.max(0, LEVELS.findIndex((level) => level.id === saved.current));
 let game = new Game(currentLevel().layout);
@@ -33,6 +34,7 @@ function save(): void {
 
 /** Everything around the board that depends on the position. */
 function refresh(): void {
+  clearTimeout(messageTimer);
   const stuck = isStuck(game.board);
   const started = game.taps.length > 0;
   message.classList.toggle('alert', stuck);
@@ -62,7 +64,15 @@ function tap(id: number): void {
   const arrow = game.board.arrows.find((a) => a.id === id);
   if (!arrow) return;
   const result = game.tap(id);
-  if (result.kind === 'blocked') view.blocked(arrow, result.blocker);
+  if (result.kind === 'blocked') {
+    view.blocked(arrow, result.blocker);
+    // "No arrow can leave" matters more than which arrow is in the way.
+    if (!isStuck(game.board)) {
+      message.textContent = 'The outlined arrow is in the way.';
+      clearTimeout(messageTimer);
+      messageTimer = window.setTimeout(refresh, BLOCKER_SHOWN_MS);
+    }
+  }
   if (result.kind !== 'left') return;
 
   const won = isWon(result.board);

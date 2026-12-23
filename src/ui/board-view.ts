@@ -8,6 +8,9 @@ const ARROW_SVG = `<svg viewBox="0 0 64 64" aria-hidden="true">
   <path class="feather" d="M32 5 52 30Q42 27 32 27 22 27 12 30Z"/>
 </svg>`;
 
+/** How long the arrow in the way stays outlined after a blocked tap. */
+export const BLOCKER_SHOWN_MS = 1600;
+
 const DIRECTION_NAMES = ['up', 'right', 'down', 'left'] as const;
 
 interface Sprite {
@@ -22,6 +25,8 @@ export class BoardView {
   private readonly sprites = new Map<number, Sprite>();
   private readonly root: HTMLElement;
   private readonly onTap: (id: number) => void;
+  private outlined: HTMLElement | null = null;
+  private outlineTimer = 0;
 
   constructor(root: HTMLElement, onTap: (id: number) => void) {
     this.root = root;
@@ -30,6 +35,7 @@ export class BoardView {
 
   /** Shows a new level from scratch. */
   show(board: Board): void {
+    this.outline(null);
     this.sprites.clear();
     this.root.replaceChildren();
     this.root.style.setProperty('--rows', String(board.rows));
@@ -47,6 +53,7 @@ export class BoardView {
 
   /** Moves the picture to another position of the same level (undo, restart). */
   sync(board: Board): void {
+    this.outline(null);
     this.root.querySelectorAll('.leaving').forEach((el) => el.remove());
     for (const arrow of board.arrows) {
       if (this.sprites.has(arrow.id)) this.point(arrow);
@@ -59,6 +66,7 @@ export class BoardView {
     const sprite = this.sprites.get(arrow.id);
     if (!sprite) return;
     this.sprites.delete(arrow.id);
+    this.outline(null);
     const { button } = sprite;
     const hadFocus = document.activeElement === button;
     button.classList.add('leaving');
@@ -87,14 +95,15 @@ export class BoardView {
     button.remove();
   }
 
-  /** The tapped arrow strains forward and quivers; the one in its way flinches. */
+  /**
+   * The tapped arrow strains forward and quivers; the one in its way flinches and
+   * stays outlined for a moment. The outline also shows with reduced motion.
+   */
   blocked(arrow: Arrow, blocker: Arrow): void {
     const button = this.sprites.get(arrow.id)?.button;
     const other = this.sprites.get(blocker.id)?.button;
-    if (calm()) {
-      other?.animate([{ opacity: 1 }, { opacity: 0.35 }, { opacity: 1 }], 400);
-      return;
-    }
+    this.outline(other ?? null);
+    if (calm()) return;
     button?.animate(
       [
         { translate: '0 0', rotate: '0deg' },
@@ -111,6 +120,15 @@ export class BoardView {
       [{ scale: '1' }, { scale: '0.8' }, { scale: '1.08' }, { scale: '1' }],
       { duration: 340, delay: 70, easing: 'ease-out' },
     );
+  }
+
+  private outline(button: HTMLElement | null): void {
+    clearTimeout(this.outlineTimer);
+    this.outlined?.classList.remove('in-the-way');
+    this.outlined = button;
+    if (!button) return;
+    button.classList.add('in-the-way');
+    this.outlineTimer = window.setTimeout(() => this.outline(null), BLOCKER_SHOWN_MS);
   }
 
   private add(arrow: Arrow): Sprite {
