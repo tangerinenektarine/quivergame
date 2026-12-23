@@ -35,6 +35,9 @@ Open the address it prints. A phone on the same Wi-Fi can use the "Network" addr
 | `npm run play` | Plays the built game in a phone-sized browser (needs Playwright with Chromium) |
 | `npm run design -- 0.2 "##.#/####/.##."` | Suggests a new level for a shape; a lower number is harder |
 
+GitHub runs the tests and the build on every pull request, and fails if a level cannot be cleared
+or `docs/` was not rebuilt.
+
 ## Where things are
 
 - `src/levels.ts`: the levels, drawn as text, with their names and hints
