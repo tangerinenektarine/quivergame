@@ -122,15 +122,24 @@ export class BoardView {
     );
   }
 
-  private glow(button: HTMLElement | null): void {
+  private glow(button: HTMLElement | null, style: 'in-the-way' | 'hinted' = 'in-the-way'): void {
     clearTimeout(this.glowTimer);
-    this.glowing?.classList.remove('in-the-way');
+    this.glowing?.classList.remove('in-the-way', 'hinted');
     this.glowing = button;
     if (!button) return;
     button.style.setProperty('--glow-time', `${BLOCKER_SHOWN_MS}ms`);
     void button.offsetWidth; // Lets the glow start over when the same arrow is hit again.
-    button.classList.add('in-the-way');
+    button.classList.add(style);
+    if (style === 'hinted') return;
     this.glowTimer = window.setTimeout(() => this.glow(null), BLOCKER_SHOWN_MS);
+  }
+
+  /** Marks the arrow to tap next, until something else happens on the board. */
+  hint(id: number, focus: boolean): void {
+    const button = this.sprites.get(id)?.button;
+    if (!button) return;
+    this.glow(button, 'hinted');
+    if (focus) button.focus({ preventScroll: true });
   }
 
   private add(arrow: Arrow): Sprite {

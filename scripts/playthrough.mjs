@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { LEVELS } from '../src/levels.ts';
-import { parseBoard } from '../src/logic/rules.ts';
+import { Game } from '../src/logic/game.ts';
+import { movableArrows, parseBoard, tapArrow } from '../src/logic/rules.ts';
 import { solve } from '../src/logic/solver.ts';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -194,7 +195,67 @@ async function playElsewhere() {
   console.log('Mouse, keyboard, dark theme, reduced motion and a 320px phone work');
 }
 
-await Promise.all([playAllLevels(), useControls(), playWithoutStorage(), playElsewhere()]);
+/** Hints alone clear a level; on a lost board they offer the way back. */
+async function useHints(options, name) {
+  const page = await open(options);
+  await pickLevel(page, 5);
+  const hinted = page.locator('.hinted');
+  await page.tap('#hint');
+  await page.waitForTimeout(150);
+  await shot(page, `${name}-tap`);
+  const total = await count(page);
+  while ((await count(page)) > 0) {
+    if ((await hinted.count()) === 0) await page.tap('#hint');
+    assert.equal(await page.textContent('#message'), 'Try the green arrow.');
+    await hinted.tap();
+    assert.equal(await hinted.count(), 0);
+  }
+  await page.waitForSelector('#won[open]');
+  await page.tap('#again');
+
+  // Lose on purpose, make one more tap if possible, then follow the offer.
+  const game = new Game(LEVELS[4].layout);
+  const tapBoth = async (id) => {
+    game.tap(id);
+    await arrow(page, id).tap();
+  };
+  const loses = ({ id }) => {
+    const result = tapArrow(game.board, id);
+    return result.kind === 'left' && solve(result.board) === null;
+  };
+  while (solve(game.board)) {
+    const free = movableArrows(game.board);
+    await tapBoth((free.find(loses) ?? free[0]).id);
+  }
+  const extra = movableArrows(game.board)[0];
+  if (extra) await tapBoth(extra.id);
+  assert.equal(game.hint()?.kind, 'lost');
+  await page.tap('#hint');
+  assert.match(await page.textContent('#message'), /can’t be cleared from here/);
+  assert.equal(await page.textContent('#hint'), `Undo ${game.hint().undo}`);
+  await page.waitForTimeout(500);
+  await shot(page, `${name}-lost`);
+  await page.tap('#hint');
+  assert.equal(await count(page), total - game.taps.length + game.hint().undo);
+  assert.equal(await page.textContent('#hint'), 'Hint');
+  await page.tap('#hint');
+  assert.equal(await hinted.count(), 1);
+
+  // By keyboard, the hint moves you to the arrow.
+  const before = await count(page);
+  await page.focus('#hint');
+  await page.keyboard.press('Enter');
+  assert(await page.evaluate(() => document.activeElement.classList.contains('hinted')));
+  await page.keyboard.press('Enter');
+  assert.equal(await count(page), before - 1);
+  console.log(`Hints work (${name})`);
+}
+
+await Promise.all([
+  useHints({}, 'hint'),
+  useHints({ viewport: { width: 320, height: 568 }, reducedMotion: 'reduce', colorScheme: 'dark' }, 'hint-small'),
+  playAllLevels(),
+  useControls(), playWithoutStorage(), playElsewhere()]);
 await browser.close();
 assert.deepEqual(errors, [], 'errors in the browser');
 console.log(`No errors and no network requests (${fileURLToPath(page_url)})`);

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <title>Quiver puzzle game</title>
-    <meta name="claude:search" content="Quiver, a small arrow puzzle game for phones with ten levels. Tap an arrow to shoot it off the board; the arrows right beside it turn a quarter turn, so the order matters. Bright archery-target look in blue, red and gold. A sliding-arrow escape or clear-the-board logic puzzle with undo, restart and level select." />
+    <meta name="claude:search" content="Quiver, a small arrow puzzle game for phones with ten levels. Tap an arrow to shoot it off the board; the arrows right beside it turn a quarter turn, so the order matters. Bright archery-target look in blue, red and gold. A sliding-arrow escape or clear-the-board logic puzzle with hints, undo, restart and level select." />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#2487c9" />
     <!-- Embedded font: Lilita One, copyright 2011 Juan Montoreano, SIL Open Font License 1.1 (openfontlicense.org) -->
@@ -226,6 +226,33 @@ function parseBoard(layout) {
 		arrows
 	};
 }
+// src/logic/solver.ts
+/**
+* Which way an arrow points depends only on which neighbours have left, not on
+* the order they left in. So "the set of arrows still here" identifies a position.
+*/
+var positionKey = (board) => board.arrows.map((a) => a.id).join();
+function play(board, id, rules) {
+	const result = tapArrow(board, id, rules);
+	if (result.kind !== "left") throw new Error(`Arrow ${id} cannot leave`);
+	return result.board;
+}
+/** Arrow ids to tap in order, or null if the board cannot be cleared. */
+function solve(start, rules = RULES) {
+	const deadEnds = /* @__PURE__ */ new Set();
+	const search = (board) => {
+		if (isWon(board)) return [];
+		const key = positionKey(board);
+		if (deadEnds.has(key)) return null;
+		for (const arrow of movableArrows(board)) {
+			const rest = search(play(board, arrow.id, rules));
+			if (rest) return [arrow.id, ...rest];
+		}
+		deadEnds.add(key);
+		return null;
+	};
+	return search(start);
+}
 // src/logic/game.ts
 /** One attempt at a level, with undo. */
 var Game = class {
@@ -257,6 +284,20 @@ var Game = class {
 	restart() {
 		this.past = [];
 		this.board = this.start;
+	}
+	/** Null when there is nothing left to do, or the level itself cannot be cleared. */
+	hint() {
+		if (isWon(this.board)) return null;
+		const next = solve(this.board)?.[0];
+		if (next !== void 0) return {
+			kind: "tap",
+			id: next
+		};
+		for (let undo = 1; undo <= this.past.length; undo++) if (solve(this.past[this.past.length - undo].board)) return {
+			kind: "lost",
+			undo
+		};
+		return null;
 	}
 	/** Plays saved taps again, stopping at the first that no longer fits the rules. */
 	replay(taps) {
@@ -454,15 +495,23 @@ var BoardView = class {
 			easing: "ease-out"
 		});
 	}
-	glow(button) {
+	glow(button, style = "in-the-way") {
 		clearTimeout(this.glowTimer);
-		this.glowing?.classList.remove("in-the-way");
+		this.glowing?.classList.remove("in-the-way", "hinted");
 		this.glowing = button;
 		if (!button) return;
 		button.style.setProperty("--glow-time", `${BLOCKER_SHOWN_MS}ms`);
 		button.offsetWidth;
-		button.classList.add("in-the-way");
+		button.classList.add(style);
+		if (style === "hinted") return;
 		this.glowTimer = window.setTimeout(() => this.glow(null), BLOCKER_SHOWN_MS);
+	}
+	/** Marks the arrow to tap next, until something else happens on the board. */
+	hint(id, focus) {
+		const button = this.sprites.get(id)?.button;
+		if (!button) return;
+		this.glow(button, "hinted");
+		if (focus) button.focus({ preventScroll: true });
 	}
 	add(arrow) {
 		const button = document.createElement("button");
@@ -525,6 +574,7 @@ var el = (id) => document.getElementById(id);
 var message = el("message");
 var undoButton = el("undo");
 var restartButton = el("restart");
+var hintButton = el("hint");
 var levelsDialog = el("levels");
 var wonDialog = el("won");
 var store = deviceStore();
@@ -532,6 +582,8 @@ var saved = loadProgress(store);
 var cleared = new Set(saved.cleared.filter((id) => LEVELS.some((level) => level.id === id)));
 var canSave = store !== null;
 var messageTimer = 0;
+/** After a hint says the board is lost: how many taps the Hint button will undo. */
+var offeredUndo = 0;
 var index = Math.max(0, LEVELS.findIndex((level) => level.id === saved.current));
 var game = new Game(currentLevel().layout);
 var view = new BoardView(el("board"), tap);
@@ -560,6 +612,28 @@ function refresh() {
 	undoButton.disabled = !started;
 	restartButton.disabled = !started;
 	undoButton.classList.toggle("nudge", stuck);
+	hintButton.disabled = isWon(game.board);
+	offerUndo(0);
+}
+function offerUndo(steps) {
+	offeredUndo = steps;
+	hintButton.textContent = steps ? `Undo ${steps}` : "Hint";
+	hintButton.classList.toggle("nudge", steps > 0);
+}
+/** `focus` moves keyboard players to the suggested arrow. */
+function showHint(focus) {
+	const hint = game.hint();
+	if (!hint) return;
+	refresh();
+	if (hint.kind === "tap") {
+		view.hint(hint.id, focus);
+		message.textContent = "Try the green arrow.";
+		return;
+	}
+	undoButton.classList.remove("nudge");
+	message.classList.add("alert");
+	message.textContent = hint.undo === 1 ? "This can’t be cleared from here. Undo 1 step to get back on track." : `This can’t be cleared from here. Undo ${hint.undo} steps to get back on track.`;
+	offerUndo(hint.undo);
 }
 function openLevel(next, taps = []) {
 	index = next;
@@ -632,6 +706,16 @@ undoButton.addEventListener("click", () => {
 });
 restartButton.addEventListener("click", () => {
 	game.restart();
+	view.sync(game.board);
+	refresh();
+	save();
+});
+hintButton.addEventListener("click", (event) => {
+	if (!offeredUndo) {
+		showHint(event.detail === 0);
+		return;
+	}
+	for (let i = offeredUndo; i > 0; i--) game.undo();
 	view.sync(game.board);
 	refresh();
 	save();
@@ -794,9 +878,12 @@ button:focus-visible {
 }
 footer {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
   padding-bottom: 5px;
+}
+footer button {
+  padding: 0 4px;
 }
 footer button:disabled {
   opacity: 0.55;
@@ -874,15 +961,29 @@ footer button.nudge {
   pointer-events: none;
 }
 /* Fills the whole square, so it shows up behind red arrows too. */
-.arrow.in-the-way::after {
+.arrow.in-the-way::after,
+.arrow.hinted::after {
   content: '';
   position: absolute;
   inset: 3px;
   z-index: -1;
   border-radius: 12px;
+}
+.arrow.in-the-way::after {
   background: radial-gradient(circle, #ff9a8c 30%, #ff5a47);
   box-shadow: 0 0 16px 5px #ff3b26;
   animation: glow-out var(--glow-time) ease-out forwards;
+}
+/* Green is used by no arrow, and pulses until the player does something. */
+.arrow.hinted::after {
+  background: radial-gradient(circle, #b9f2a1 30%, #4fc94a);
+  box-shadow: 0 0 16px 5px #2fae35;
+  animation: glow-pulse 1.1s ease-in-out infinite alternate;
+}
+@keyframes glow-pulse {
+  to {
+    opacity: 0.55;
+  }
 }
 @keyframes glow-out {
   0%,
@@ -993,6 +1094,9 @@ dialog > button {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .arrow.hinted::after {
+    animation: none;
+  }
   .arrow svg,
   .arrow .feather {
     transition: none;
@@ -1017,6 +1121,7 @@ dialog > button {
       <footer>
         <button id="undo" type="button">Undo</button>
         <button id="restart" type="button">Restart</button>
+        <button id="hint" type="button">Hint</button>
       </footer>
     </main>
 

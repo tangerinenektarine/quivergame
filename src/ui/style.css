@@ -142,9 +142,12 @@ button:focus-visible {
 }
 footer {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
   padding-bottom: 5px;
+}
+footer button {
+  padding: 0 4px;
 }
 footer button:disabled {
   opacity: 0.55;
@@ -222,15 +225,29 @@ footer button.nudge {
   pointer-events: none;
 }
 /* Fills the whole square, so it shows up behind red arrows too. */
-.arrow.in-the-way::after {
+.arrow.in-the-way::after,
+.arrow.hinted::after {
   content: '';
   position: absolute;
   inset: 3px;
   z-index: -1;
   border-radius: 12px;
+}
+.arrow.in-the-way::after {
   background: radial-gradient(circle, #ff9a8c 30%, #ff5a47);
   box-shadow: 0 0 16px 5px #ff3b26;
   animation: glow-out var(--glow-time) ease-out forwards;
+}
+/* Green is used by no arrow, and pulses until the player does something. */
+.arrow.hinted::after {
+  background: radial-gradient(circle, #b9f2a1 30%, #4fc94a);
+  box-shadow: 0 0 16px 5px #2fae35;
+  animation: glow-pulse 1.1s ease-in-out infinite alternate;
+}
+@keyframes glow-pulse {
+  to {
+    opacity: 0.55;
+  }
 }
 @keyframes glow-out {
   0%,
@@ -341,6 +358,9 @@ dialog > button {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .arrow.hinted::after {
+    animation: none;
+  }
   .arrow svg,
   .arrow .feather {
     transition: none;

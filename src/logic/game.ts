@@ -1,4 +1,11 @@
-import { parseBoard, tapArrow, type Board, type TapResult } from './rules.ts';
+import { isWon, parseBoard, tapArrow, type Board, type TapResult } from './rules.ts';
+import { solve } from './solver.ts';
+
+export type Hint =
+  /** This arrow is the next step of a solution. */
+  | { readonly kind: 'tap'; readonly id: number }
+  /** The board cannot be cleared from here, but can after undoing this many taps. */
+  | { readonly kind: 'lost'; readonly undo: number };
 
 /** One attempt at a level, with undo. */
 export class Game {
@@ -34,6 +41,17 @@ export class Game {
   restart(): void {
     this.past = [];
     this.board = this.start;
+  }
+
+  /** Null when there is nothing left to do, or the level itself cannot be cleared. */
+  hint(): Hint | null {
+    if (isWon(this.board)) return null;
+    const next = solve(this.board)?.[0];
+    if (next !== undefined) return { kind: 'tap', id: next };
+    for (let undo = 1; undo <= this.past.length; undo++) {
+      if (solve(this.past[this.past.length - undo]!.board)) return { kind: 'lost', undo };
+    }
+    return null;
   }
 
   /** Plays saved taps again, stopping at the first that no longer fits the rules. */
