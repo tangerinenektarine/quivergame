@@ -15,6 +15,8 @@ Pages serves `docs/index.html`, which is made by `npm run build`. After changing
 run the build and commit `docs/` too. To switch Pages on: Settings > Pages > Deploy from a
 branch > `main`, `/docs`.
 
+The [playtest guide](PLAYTEST.md) explains how to watch someone try the game.
+
 ## Run it on your computer
 
 You need [Node.js](https://nodejs.org) 22.18 or newer.
