@@ -41,6 +41,26 @@ const pickLevel = async (page, n) => {
 
 // Each part has its own browser profile, so they can run side by side.
 
+/** On level 3, arrow 0 is blocked by arrow 1: it must be outlined, then go back to normal. */
+async function checkBlocked(page, name = 'blocked') {
+  const hint = await page.textContent('#message');
+  await arrow(page, 0).tap();
+  const outlined = page.locator('.in-the-way');
+  assert.equal(await outlined.count(), 1);
+  assert.equal(await outlined.getAttribute('data-id'), '1');
+  assert.match(await page.textContent('#message'), /in the way/);
+  await page.waitForTimeout(150);
+  await shot(page, name);
+  await outlined.waitFor({ state: 'detached', timeout: 4000 });
+  await page.waitForFunction((t) => document.querySelector('#message').textContent === t, hint);
+  // Undo, restart or another arrow leaving must not strand an outline.
+  await arrow(page, 0).tap();
+  await arrow(page, 2).tap();
+  assert.equal(await outlined.count(), 0);
+  assert.equal(await page.textContent('#message'), hint);
+  await page.tap('#undo');
+}
+
 /** Every level by touch, checking size and fit on the way. */
 async function playAllLevels() {
   const page = await open();
@@ -69,10 +89,8 @@ async function playAllLevels() {
 async function useControls() {
   const page = await open();
   await pickLevel(page, 3);
-  await arrow(page, 0).tap();
+  await checkBlocked(page);
   assert.equal(await count(page), 3);
-  await page.waitForTimeout(120);
-  await shot(page, 'blocked');
   await page.waitForTimeout(400);
   await arrow(page, 2).tap();
   await page.waitForTimeout(170);
@@ -156,6 +174,8 @@ async function playElsewhere() {
     colorScheme: 'dark',
     reducedMotion: 'reduce',
   });
+  await pickLevel(small, 3);
+  await checkBlocked(small, 'blocked-calm');
   await pickLevel(small, 10);
   await shot(small, 'small-dark');
   await arrow(small, solve(parseBoard(LEVELS[9].layout))[0]).tap();

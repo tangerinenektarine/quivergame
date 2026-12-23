@@ -221,6 +221,15 @@ footer button.nudge {
   z-index: 2;
   pointer-events: none;
 }
+.arrow.in-the-way::after {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  z-index: -1;
+  border: 5px solid #c81e14;
+  border-radius: 14px;
+  background: #ffd0c9;
+}
 .arrow:focus-visible {
   outline: 4px solid var(--ink);
   outline-offset: -4px;
