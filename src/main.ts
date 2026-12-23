@@ -68,7 +68,7 @@ function tap(id: number): void {
     view.blocked(arrow, result.blocker);
     // "No arrow can leave" matters more than which arrow is in the way.
     if (!isStuck(game.board)) {
-      message.textContent = 'The outlined arrow is in the way.';
+      message.textContent = 'The glowing arrow is in the way.';
       clearTimeout(messageTimer);
       messageTimer = window.setTimeout(refresh, BLOCKER_SHOWN_MS);
     }

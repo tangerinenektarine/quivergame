@@ -221,14 +221,25 @@ footer button.nudge {
   z-index: 2;
   pointer-events: none;
 }
+/* Fills the whole square, so it shows up behind red arrows too. */
 .arrow.in-the-way::after {
   content: '';
   position: absolute;
-  inset: 1px;
+  inset: 3px;
   z-index: -1;
-  border: 5px solid #c81e14;
-  border-radius: 14px;
-  background: #ffd0c9;
+  border-radius: 12px;
+  background: radial-gradient(circle, #ff9a8c 30%, #ff5a47);
+  box-shadow: 0 0 16px 5px #ff3b26;
+  animation: glow-out var(--glow-time) ease-out forwards;
+}
+@keyframes glow-out {
+  0%,
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 .arrow:focus-visible {
   outline: 4px solid var(--ink);
