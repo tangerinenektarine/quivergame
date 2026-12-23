@@ -320,7 +320,7 @@ var ARROW_SVG = `<svg viewBox="0 0 64 64" aria-hidden="true">
   <path class="feather" d="M32 38 21 46V59L32 52 43 59V46Z"/>
   <path class="feather" d="M32 5 52 30Q42 27 32 27 22 27 12 30Z"/>
 </svg>`;
-/** How long the arrow in the way stays outlined after a blocked tap. */
+/** How long the arrow in the way glows after a blocked tap. */
 var BLOCKER_SHOWN_MS = 1600;
 var DIRECTION_NAMES = [
 	"up",
@@ -332,14 +332,14 @@ var DIRECTION_NAMES = [
 var BoardView = class {
 	constructor(root, onTap) {
 		this.sprites = /* @__PURE__ */ new Map();
-		this.outlined = null;
-		this.outlineTimer = 0;
+		this.glowing = null;
+		this.glowTimer = 0;
 		this.root = root;
 		this.onTap = onTap;
 	}
 	/** Shows a new level from scratch. */
 	show(board) {
-		this.outline(null);
+		this.glow(null);
 		this.sprites.clear();
 		this.root.replaceChildren();
 		this.root.style.setProperty("--rows", String(board.rows));
@@ -354,7 +354,7 @@ var BoardView = class {
 	}
 	/** Moves the picture to another position of the same level (undo, restart). */
 	sync(board) {
-		this.outline(null);
+		this.glow(null);
 		this.root.querySelectorAll(".leaving").forEach((el) => el.remove());
 		for (const arrow of board.arrows) if (this.sprites.has(arrow.id)) this.point(arrow);
 		else this.flyIn(arrow);
@@ -364,7 +364,7 @@ var BoardView = class {
 		const sprite = this.sprites.get(arrow.id);
 		if (!sprite) return;
 		this.sprites.delete(arrow.id);
-		this.outline(null);
+		this.glow(null);
 		const { button } = sprite;
 		const hadFocus = document.activeElement === button;
 		button.classList.add("leaving");
@@ -398,12 +398,12 @@ var BoardView = class {
 	}
 	/**
 	* The tapped arrow strains forward and quivers; the one in its way flinches and
-	* stays outlined for a moment. The outline also shows with reduced motion.
+	* glows red for a moment. The glow also shows with reduced motion.
 	*/
 	blocked(arrow, blocker) {
 		const button = this.sprites.get(arrow.id)?.button;
 		const other = this.sprites.get(blocker.id)?.button;
-		this.outline(other ?? null);
+		this.glow(other ?? null);
 		if (calm()) return;
 		button?.animate([
 			{
@@ -454,13 +454,15 @@ var BoardView = class {
 			easing: "ease-out"
 		});
 	}
-	outline(button) {
-		clearTimeout(this.outlineTimer);
-		this.outlined?.classList.remove("in-the-way");
-		this.outlined = button;
+	glow(button) {
+		clearTimeout(this.glowTimer);
+		this.glowing?.classList.remove("in-the-way");
+		this.glowing = button;
 		if (!button) return;
+		button.style.setProperty("--glow-time", `${BLOCKER_SHOWN_MS}ms`);
+		button.offsetWidth;
 		button.classList.add("in-the-way");
-		this.outlineTimer = window.setTimeout(() => this.outline(null), BLOCKER_SHOWN_MS);
+		this.glowTimer = window.setTimeout(() => this.glow(null), BLOCKER_SHOWN_MS);
 	}
 	add(arrow) {
 		const button = document.createElement("button");
@@ -577,7 +579,7 @@ function tap(id) {
 	if (result.kind === "blocked") {
 		view.blocked(arrow, result.blocker);
 		if (!isStuck(game.board)) {
-			message.textContent = "The outlined arrow is in the way.";
+			message.textContent = "The glowing arrow is in the way.";
 			clearTimeout(messageTimer);
 			messageTimer = window.setTimeout(refresh, BLOCKER_SHOWN_MS);
 		}
@@ -871,14 +873,25 @@ footer button.nudge {
   z-index: 2;
   pointer-events: none;
 }
+/* Fills the whole square, so it shows up behind red arrows too. */
 .arrow.in-the-way::after {
   content: '';
   position: absolute;
-  inset: 1px;
+  inset: 3px;
   z-index: -1;
-  border: 5px solid #c81e14;
-  border-radius: 14px;
-  background: #ffd0c9;
+  border-radius: 12px;
+  background: radial-gradient(circle, #ff9a8c 30%, #ff5a47);
+  box-shadow: 0 0 16px 5px #ff3b26;
+  animation: glow-out var(--glow-time) ease-out forwards;
+}
+@keyframes glow-out {
+  0%,
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 .arrow:focus-visible {
   outline: 4px solid var(--ink);

@@ -41,22 +41,32 @@ const pickLevel = async (page, n) => {
 
 // Each part has its own browser profile, so they can run side by side.
 
-/** On level 3, arrow 0 is blocked by arrow 1: it must be outlined, then go back to normal. */
+/** On level 3, arrow 0 is blocked by arrow 1: it must glow, then go back to normal. */
 async function checkBlocked(page, name = 'blocked') {
   const hint = await page.textContent('#message');
   await arrow(page, 0).tap();
-  const outlined = page.locator('.in-the-way');
-  assert.equal(await outlined.count(), 1);
-  assert.equal(await outlined.getAttribute('data-id'), '1');
+  const glowing = page.locator('.in-the-way');
+  assert.equal(await glowing.count(), 1);
+  assert.equal(await glowing.getAttribute('data-id'), '1');
   assert.match(await page.textContent('#message'), /in the way/);
   await page.waitForTimeout(150);
   await shot(page, name);
-  await outlined.waitFor({ state: 'detached', timeout: 4000 });
+  const strength = () =>
+    page.evaluate(() => Number(getComputedStyle(document.querySelector('.in-the-way'), '::after').opacity));
+  assert.equal(await strength(), 1);
+  await page.waitForTimeout(900);
+  const faded = await strength();
+  assert(faded > 0 && faded < 1, `the glow should be fading, but is at ${faded}`);
+  await shot(page, `${name}-fading`);
+  // Hitting the same arrow again starts the glow over.
+  await arrow(page, 0).tap();
+  assert.equal(await strength(), 1);
+  await glowing.waitFor({ state: 'detached', timeout: 4000 });
   await page.waitForFunction((t) => document.querySelector('#message').textContent === t, hint);
-  // Undo, restart or another arrow leaving must not strand an outline.
+  // Undo, restart or another arrow leaving must not strand a glow.
   await arrow(page, 0).tap();
   await arrow(page, 2).tap();
-  assert.equal(await outlined.count(), 0);
+  assert.equal(await glowing.count(), 0);
   assert.equal(await page.textContent('#message'), hint);
   await page.tap('#undo');
 }
