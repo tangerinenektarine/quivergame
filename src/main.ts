@@ -9,6 +9,7 @@ const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as
 const message = el('message');
 const undoButton = el<HTMLButtonElement>('undo');
 const restartButton = el<HTMLButtonElement>('restart');
+const hintButton = el<HTMLButtonElement>('hint');
 const levelsDialog = el<HTMLDialogElement>('levels');
 const wonDialog = el<HTMLDialogElement>('won');
 
@@ -17,6 +18,8 @@ const saved = loadProgress(store);
 const cleared = new Set(saved.cleared.filter((id) => LEVELS.some((level) => level.id === id)));
 let canSave = store !== null;
 let messageTimer = 0;
+/** After a hint says the board is lost: how many taps the Hint button will undo. */
+let offeredUndo = 0;
 
 let index = Math.max(0, LEVELS.findIndex((level) => level.id === saved.current));
 let game = new Game(currentLevel().layout);
@@ -46,6 +49,33 @@ function refresh(): void {
   undoButton.disabled = !started;
   restartButton.disabled = !started;
   undoButton.classList.toggle('nudge', stuck);
+  hintButton.disabled = isWon(game.board);
+  offerUndo(0);
+}
+
+function offerUndo(steps: number): void {
+  offeredUndo = steps;
+  hintButton.textContent = steps ? `Undo ${steps}` : 'Hint';
+  hintButton.classList.toggle('nudge', steps > 0);
+}
+
+/** `focus` moves keyboard players to the suggested arrow. */
+function showHint(focus: boolean): void {
+  const hint = game.hint();
+  if (!hint) return;
+  refresh();
+  if (hint.kind === 'tap') {
+    view.hint(hint.id, focus);
+    message.textContent = 'Try the green arrow.';
+    return;
+  }
+  undoButton.classList.remove('nudge');
+  message.classList.add('alert');
+  message.textContent =
+    hint.undo === 1
+      ? 'This can’t be cleared from here. Undo 1 step to get back on track.'
+      : `This can’t be cleared from here. Undo ${hint.undo} steps to get back on track.`;
+  offerUndo(hint.undo);
 }
 
 function openLevel(next: number, taps: readonly number[] = []): void {
@@ -133,6 +163,16 @@ undoButton.addEventListener('click', () => {
 });
 restartButton.addEventListener('click', () => {
   game.restart();
+  view.sync(game.board);
+  refresh();
+  save();
+});
+hintButton.addEventListener('click', (event) => {
+  if (!offeredUndo) {
+    showHint(event.detail === 0);
+    return;
+  }
+  for (let i = offeredUndo; i > 0; i--) game.undo();
   view.sync(game.board);
   refresh();
   save();

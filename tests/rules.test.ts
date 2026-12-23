@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Game } from '../src/logic/game.ts';
-import { isStuck, parseBoard, tapArrow, type Board } from '../src/logic/rules.ts';
+import { LEVELS } from '../src/levels.ts';
+import { isStuck, isWon, movableArrows, parseBoard, tapArrow, type Board } from '../src/logic/rules.ts';
+import { solve } from '../src/logic/solver.ts';
 
 const at = (board: Board, row: number, col: number) =>
   board.arrows.find((a) => a.row === row && a.col === col);
@@ -69,6 +71,43 @@ describe('an attempt', () => {
     expect(game.undo()).toBe(true);
     expect(game.board).toEqual(start);
     expect(game.undo()).toBe(false);
+  });
+
+  it('hints lead all the way to a cleared board', () => {
+    for (const level of LEVELS) {
+      const game = new Game(level.layout);
+      for (let hint = game.hint(); hint; hint = game.hint()) {
+        if (hint.kind !== 'tap') throw new Error(`${level.name}: lost after following hints`);
+        expect(game.tap(hint.id).kind).toBe('left');
+      }
+      expect(isWon(game.board)).toBe(true);
+    }
+  });
+
+  it('a hint on a lost board says exactly how far to undo', () => {
+    let lost = 0;
+    for (const level of LEVELS) {
+      const game = new Game(level.layout);
+      // Always take the last free arrow: a poor plan that loses most levels.
+      for (let free = movableArrows(game.board); free.length; free = movableArrows(game.board)) {
+        game.tap(free[free.length - 1]!.id);
+      }
+      const hint = game.hint();
+      if (hint?.kind !== 'lost') continue;
+      lost++;
+      for (let i = 1; i < hint.undo; i++) {
+        game.undo();
+        expect(solve(game.board)).toBeNull();
+      }
+      game.undo();
+      expect(game.hint()?.kind).toBe('tap');
+    }
+    expect(lost).toBeGreaterThan(2);
+  });
+
+  it('has no hint for a cleared or impossible board', () => {
+    expect(new Game(['...']).hint()).toBeNull();
+    expect(new Game(['>.<']).hint()).toBeNull();
   });
 
   it('does not count a blocked tap as a step', () => {

@@ -5,6 +5,7 @@ A small puzzle game for phones that runs in a web browser. No account, no server
 **Rules.** Tap an arrow to shoot it off the board in the direction it points. If another
 arrow is in its path, it quivers and stays. When an arrow leaves, the arrows directly
 beside it (not diagonally) turn a quarter turn clockwise. Clear the board to win.
+**Hint** shows a good next arrow, or how far to undo if the board can no longer be cleared.
 
 ## Play it
 
