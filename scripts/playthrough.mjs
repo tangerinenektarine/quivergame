@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { LEVELS } from '../src/levels.ts';
 import { Game } from '../src/logic/game.ts';
-import { movableArrows, parseBoard } from '../src/logic/rules.ts';
+import { movableArrows, parseBoard, tapArrow } from '../src/logic/rules.ts';
 import { solve } from '../src/logic/solver.ts';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -213,14 +213,22 @@ async function useHints(options, name) {
   await page.waitForSelector('#won[open]');
   await page.tap('#again');
 
-  // Lose on purpose with a tap order that cannot be saved, then follow the offer.
+  // Lose on purpose, make one more tap if possible, then follow the offer.
   const game = new Game(LEVELS[4].layout);
-  while (game.hint()?.kind === 'tap') {
-    const free = movableArrows(game.board);
-    const { id } = free[free.length - 1];
+  const tapBoth = async (id) => {
     game.tap(id);
     await arrow(page, id).tap();
+  };
+  const loses = ({ id }) => {
+    const result = tapArrow(game.board, id);
+    return result.kind === 'left' && solve(result.board) === null;
+  };
+  while (solve(game.board)) {
+    const free = movableArrows(game.board);
+    await tapBoth((free.find(loses) ?? free[0]).id);
   }
+  const extra = movableArrows(game.board)[0];
+  if (extra) await tapBoth(extra.id);
   assert.equal(game.hint()?.kind, 'lost');
   await page.tap('#hint');
   assert.match(await page.textContent('#message'), /can’t be cleared from here/);
