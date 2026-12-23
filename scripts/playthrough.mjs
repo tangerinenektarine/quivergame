@@ -1,0 +1,170 @@
+/**
+ * Plays the built game from start to finish in a phone-sized browser.
+ *   npm run build && npm run play [-- folder-for-screenshots]
+ * Needs Playwright with Chromium; it is not a dependency of the game.
+ */
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { LEVELS } from '../src/levels.ts';
+import { parseBoard } from '../src/logic/rules.ts';
+import { solve } from '../src/logic/solver.ts';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const shots = process.argv[2];
+const page_url = new URL('../dist/index.html', import.meta.url).href;
+const browser = await chromium.launch();
+const errors = [];
+
+async function open(options = {}, setup) {
+  const context = await browser.newContext({
+    viewport: { width: 375, height: 667 },
+    hasTouch: true,
+    isMobile: true,
+    ...options,
+  });
+  if (setup) await context.addInitScript(setup);
+  const page = await context.newPage();
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('request', (r) => /^https?:/.test(r.url()) && errors.push(`network: ${r.url()}`));
+  await page.goto(page_url);
+  return page;
+}
+const shot = async (page, name) => shots && page.screenshot({ path: `${shots}/${name}.png` });
+const arrow = (page, id) => page.locator(`.arrow[data-id="${id}"]:not(.leaving)`);
+const count = (page) => page.locator('.arrow:not(.leaving)').count();
+const pickLevel = async (page, n) => {
+  await page.click('#open-levels');
+  await page.click(`#level-list li:nth-child(${n}) button`);
+};
+
+// Each part has its own browser profile, so they can run side by side.
+
+/** Every level by touch, checking size and fit on the way. */
+async function playAllLevels() {
+  const page = await open();
+  for (const [i, level] of LEVELS.entries()) {
+    assert.equal(await page.textContent('#level-name'), level.name);
+    await page.waitForTimeout(100);
+    await shot(page, `level-${i + 1}`);
+    const box = await page.locator('#board').boundingBox();
+    assert(box.x >= 0 && box.x + box.width <= 375, `level ${i + 1} is too wide`);
+    const target = await page.locator('.arrow').first().boundingBox();
+    assert(target.width >= 44, `level ${i + 1} arrows are too small to tap: ${target.width}`);
+    for (const id of solve(parseBoard(level.layout))) await arrow(page, id).tap();
+    await page.waitForSelector('#won[open]');
+    if (i === 0) await shot(page, 'won');
+    if (i < LEVELS.length - 1) await page.tap('#next');
+  }
+  await shot(page, 'all-won');
+  await page.tap('#next');
+  await page.waitForSelector('#levels[open]');
+  assert.equal(await page.locator('#level-list .cleared').count(), LEVELS.length);
+  await shot(page, 'levels');
+  console.log(`Cleared all ${LEVELS.length} levels by touch`);
+}
+
+/** Blocked, turn, stuck, undo, restart, and coming back later. */
+async function useControls() {
+  const page = await open();
+  await pickLevel(page, 3);
+  await arrow(page, 0).tap();
+  assert.equal(await count(page), 3);
+  await page.waitForTimeout(120);
+  await shot(page, 'blocked');
+  await page.waitForTimeout(400);
+  await arrow(page, 2).tap();
+  await page.waitForTimeout(170);
+  await shot(page, 'leaving');
+  assert.equal(await arrow(page, 0).getAttribute('data-dir'), '2');
+  await page.reload();
+  assert.equal(await count(page), 2, 'the unfinished level should come back');
+  await page.tap('#undo');
+  assert.equal(await count(page), 3);
+  assert.equal(await arrow(page, 0).getAttribute('data-dir'), '1');
+  await arrow(page, 2).tap();
+  await arrow(page, 0).tap();
+  await page.tap('#restart');
+  assert.equal(await count(page), 3);
+
+  // Undo while the winning arrow is still flying: no "cleared" message may appear.
+  for (const id of [2, 0, 1]) await arrow(page, id).tap();
+  await page.tap('#undo');
+  await page.waitForTimeout(700);
+  assert.equal(await page.locator('#won[open]').count(), 0);
+  assert.equal(await count(page), 1);
+
+  // Tap whatever is free until a level gets stuck.
+  let stuck = false;
+  for (let attempt = 0; attempt < 30 && !stuck; attempt++) {
+    await pickLevel(page, 5);
+    if (await page.isEnabled('#restart')) await page.tap('#restart');
+    for (let i = 0; i < 40 && !stuck; i++) {
+      const all = page.locator('.arrow:not(.leaving)');
+      const n = await all.count();
+      if (n === 0) break;
+      await all.nth(Math.floor(Math.random() * n)).tap();
+      stuck = await page.locator('#message.alert').isVisible();
+    }
+    if (!stuck && (await count(page)) === 0) {
+      await page.waitForSelector('#won[open]');
+      await page.tap('#again');
+    }
+  }
+  assert(stuck, 'never saw the stuck message');
+  await page.waitForTimeout(500);
+  await shot(page, 'stuck');
+  console.log('Blocked, turning, undo, restart, stuck and resume work');
+}
+
+/** Storage blocked: still playable, and says so. */
+async function playWithoutStorage() {
+  const blocked = await open({}, () => {
+    Object.defineProperty(window, 'localStorage', {
+      get() {
+        throw new Error('blocked');
+      },
+    });
+  });
+  for (const id of solve(parseBoard(LEVELS[0].layout))) await arrow(blocked, id).tap();
+  await blocked.waitForSelector('#won[open]');
+  await blocked.tap('#next');
+  await blocked.tap('#open-levels');
+  assert.match(await blocked.textContent('#levels-note'), /not saving/);
+  console.log('Works with storage blocked');
+}
+
+/** Mouse and keyboard on a computer, dark theme, reduced motion, small phone. */
+async function playElsewhere() {
+  const desk = await open({
+    viewport: { width: 1280, height: 800 },
+    isMobile: false,
+    hasTouch: false,
+    colorScheme: 'dark',
+  });
+  await pickLevel(desk, 10);
+  await shot(desk, 'desktop-dark');
+  await arrow(desk, solve(parseBoard(LEVELS[9].layout))[0]).click();
+  assert.equal(await count(desk), 16);
+  await pickLevel(desk, 1);
+  await arrow(desk, 0).focus();
+  for (let i = 0; i < 3; i++) await desk.keyboard.press('Enter');
+  await desk.waitForSelector('#won[open]');
+  const small = await open({
+    viewport: { width: 320, height: 568 },
+    colorScheme: 'dark',
+    reducedMotion: 'reduce',
+  });
+  await pickLevel(small, 10);
+  await shot(small, 'small-dark');
+  await arrow(small, solve(parseBoard(LEVELS[9].layout))[0]).tap();
+  assert.equal(await count(small), 16);
+  assert(await small.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  console.log('Mouse, keyboard, dark theme, reduced motion and a 320px phone work');
+}
+
+await Promise.all([playAllLevels(), useControls(), playWithoutStorage(), playElsewhere()]);
+await browser.close();
+assert.deepEqual(errors, [], 'errors in the browser');
+console.log(`No errors and no network requests (${fileURLToPath(page_url)})`);

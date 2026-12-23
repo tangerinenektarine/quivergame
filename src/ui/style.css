@@ -1,0 +1,328 @@
+@font-face {
+  font-family: 'Lilita One';
+  src: url('../assets/lilita-one.woff2') format('woff2');
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  --field: #2487c9;
+  --ring-blue: #1b75bb;
+  --ring-red: #df3a2f;
+  --ring-gold: #fbbf24;
+  --paper: #fffaf0;
+  --cell: #efe6d3;
+  --hole: #d9ccb2;
+  --ink: #20242c;
+  --edge: #8a5a2b;
+  --edge-dark: #5e3a18;
+  --display: 'Lilita One', 'Arial Rounded MT Bold', system-ui, sans-serif;
+}
+
+/* The same tournament at night: only the field around the board goes dark. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --field: #0d2f4d;
+    --ring-blue: #123d62;
+    --ring-red: #a82a22;
+    --ring-gold: #d79c14;
+    --paper: #f3ead8;
+    --cell: #e2d6bd;
+    --hole: #c9ba9b;
+  }
+}
+:root[data-theme='dark'] {
+  --field: #0d2f4d;
+  --ring-blue: #123d62;
+  --ring-red: #a82a22;
+  --ring-gold: #d79c14;
+  --paper: #f3ead8;
+  --cell: #e2d6bd;
+  --hole: #c9ba9b;
+}
+
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+html,
+body {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--field);
+  color: var(--ink);
+  font: 17px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  overflow-x: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+h1,
+h2,
+p,
+ol {
+  margin: 0;
+  padding: 0;
+}
+
+#app {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  height: 100%;
+  min-height: 440px;
+  padding: 16px;
+  overflow: hidden;
+}
+header,
+#message,
+footer {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 520px;
+  margin-inline: auto;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: #fff;
+}
+h1 {
+  font: 400 34px/1.05 var(--display);
+}
+#message {
+  display: grid;
+  place-items: center;
+  min-height: 66px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--paper);
+  text-align: center;
+  text-wrap: balance;
+}
+#message.alert {
+  background: #ffd9d3;
+  color: #7a1109;
+  font-weight: 600;
+}
+
+button {
+  font: 400 20px/1 var(--display);
+  color: var(--ink);
+  touch-action: manipulation;
+  cursor: pointer;
+}
+header button,
+footer button,
+dialog > button {
+  min-height: 52px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 5px 0 rgb(0 0 0 / 0.28);
+}
+header button:active,
+footer button:active,
+dialog > button:active {
+  transform: translateY(4px);
+  box-shadow: 0 1px 0 rgb(0 0 0 / 0.28);
+}
+button:focus-visible {
+  outline: 4px solid #fff;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 9px var(--ink);
+}
+footer {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding-bottom: 5px;
+}
+footer button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+footer button.nudge {
+  background: var(--ring-gold);
+}
+
+/* The board sizes itself to whichever runs out first, width or height. */
+#stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+#target {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 190vmax;
+  height: 190vmax;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(
+    circle,
+    var(--ring-gold) 0 min(53cqw, 46cqh),
+    var(--ring-red) calc(min(53cqw, 46cqh) + 1px) min(64cqw, 56cqh),
+    var(--ring-blue) calc(min(64cqw, 56cqh) + 1px) min(88cqw, 78cqh),
+    var(--field) calc(min(88cqw, 78cqh) + 1px)
+  );
+}
+#board {
+  --size: min(
+    84px,
+    (100cqw - 24px) / var(--cols),
+    (100cqh - 32px) / var(--rows)
+  );
+  position: relative;
+  box-sizing: content-box;
+  width: calc(var(--size) * var(--cols));
+  height: calc(var(--size) * var(--rows));
+  padding: 4px;
+  border: 8px solid var(--edge);
+  border-radius: 20px;
+  background: var(--paper);
+  box-shadow: 0 8px 0 var(--edge-dark);
+}
+.cell,
+.arrow {
+  position: absolute;
+  left: calc(4px + var(--size) * var(--col));
+  top: calc(4px + var(--size) * var(--row));
+  width: var(--size);
+  height: var(--size);
+}
+.cell::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 12px;
+  background: radial-gradient(circle, var(--hole) 0 9%, var(--cell) 10%);
+}
+
+.arrow {
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+}
+.arrow.leaving {
+  z-index: 2;
+  pointer-events: none;
+}
+.arrow:focus-visible {
+  outline: 4px solid var(--ink);
+  outline-offset: -4px;
+  box-shadow: none;
+}
+.arrow svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  transition: transform 0.32s cubic-bezier(0.3, 1.7, 0.5, 1);
+}
+.arrow:active svg {
+  filter: brightness(1.12);
+}
+.arrow .feather {
+  fill: var(--tone);
+  stroke: var(--ink);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  transition: fill 0.32s;
+}
+/* Colour follows direction, so a turn shows as a change of colour too. */
+.arrow[data-dir='0'] {
+  --tone: #e23d31;
+}
+.arrow[data-dir='1'] {
+  --tone: #fbb917;
+}
+.arrow[data-dir='2'] {
+  --tone: #2f8fe0;
+}
+.arrow[data-dir='3'] {
+  --tone: #ffffff;
+}
+
+dialog {
+  width: min(400px, calc(100vw - 32px));
+  max-height: calc(100% - 32px);
+  padding: 24px 20px;
+  border: 8px solid var(--edge);
+  border-radius: 24px;
+  background: var(--paper);
+  color: var(--ink);
+  text-align: center;
+  overflow-y: auto;
+}
+dialog::backdrop {
+  background: rgb(8 28 48 / 0.72);
+}
+dialog h2 {
+  font: 400 36px/1.05 var(--display);
+}
+dialog p {
+  margin: 8px 0 18px;
+}
+dialog svg {
+  display: block;
+  width: 120px;
+  margin: 0 auto 12px;
+}
+dialog > button {
+  width: 100%;
+  margin-top: 12px;
+  background: var(--cell);
+}
+#next {
+  background: var(--ring-gold);
+}
+#level-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  list-style: none;
+}
+#level-list button {
+  display: grid;
+  gap: 4px;
+  align-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 66px;
+  padding: 8px 2px;
+  font-size: 17px;
+  border: 3px solid var(--cell);
+  border-radius: 14px;
+  background: var(--cell);
+}
+#level-list button.cleared {
+  background: var(--ring-gold);
+  border-color: var(--ring-gold);
+}
+#level-list button[aria-current] {
+  border-color: var(--ink);
+}
+#level-list small {
+  font: 14px/1.2 system-ui, sans-serif;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arrow svg,
+  .arrow .feather {
+    transition: none;
+  }
+}

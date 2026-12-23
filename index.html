@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Quiver puzzle game</title>
+    <meta name="claude:search" content="Quiver, a small arrow puzzle game for phones with ten levels. Tap an arrow to shoot it off the board; the arrows right beside it turn a quarter turn, so the order matters. Bright archery-target look in blue, red and gold. A sliding-arrow escape or clear-the-board logic puzzle with undo, restart and level select." />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#2487c9" />
+    <!-- Embedded font: Lilita One, copyright 2011 Juan Montoreano, SIL Open Font License 1.1 (openfontlicense.org) -->
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <main id="app">
+      <header>
+        <div>
+          <h1 id="level-name"></h1>
+          <p id="level-count"></p>
+        </div>
+        <button id="open-levels" type="button">Levels</button>
+      </header>
+      <p id="message" role="status"></p>
+      <div id="stage">
+        <div id="target" aria-hidden="true"></div>
+        <div id="board" role="group" aria-label="Board"></div>
+      </div>
+      <footer>
+        <button id="undo" type="button">Undo</button>
+        <button id="restart" type="button">Restart</button>
+      </footer>
+    </main>
+
+    <dialog id="levels" aria-labelledby="levels-title">
+      <h2 id="levels-title">Quiver</h2>
+      <p id="levels-note"></p>
+      <ol id="level-list"></ol>
+      <button id="close-levels" type="button">Back to the board</button>
+    </dialog>
+
+    <dialog id="won" aria-labelledby="won-title">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <circle cx="56" cy="64" r="52" fill="#1b75bb" />
+        <circle cx="56" cy="64" r="39" fill="#df3a2f" />
+        <circle cx="56" cy="64" r="26" fill="#fbbf24" />
+        <circle cx="56" cy="64" r="12" fill="#fff3c4" />
+        <path d="M56 64 98 22" stroke="#3b2414" stroke-width="7" stroke-linecap="round" />
+        <path d="M88 32V12l14-10v16h16l-10 14z" fill="#fff" stroke="#20242c" stroke-width="4" stroke-linejoin="round" />
+      </svg>
+      <h2 id="won-title"></h2>
+      <p id="won-text"></p>
+      <button id="next" type="button"></button>
+      <button id="again" type="button">Play again</button>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
