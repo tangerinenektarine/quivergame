@@ -1,0 +1,35 @@
+# Runs on every pull request to main: the rules, every level, and the built game.
+name: Check the game
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Levels and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Every level can be cleared, and the rules work
+        run: npm test
+      - name: The game builds
+        run: npm run build
+      - name: docs/ was rebuilt after the last change
+        run: |
+          if [ -n "$(git status --porcelain docs)" ]; then
+            git diff --stat docs
+            echo "::error::docs/index.html is out of date. Run 'npm run build' and commit docs/."
+            exit 1
+          fi
