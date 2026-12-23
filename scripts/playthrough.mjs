@@ -12,7 +12,7 @@ import { solve } from '../src/logic/solver.ts';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const shots = process.argv[2];
-const page_url = new URL('../dist/index.html', import.meta.url).href;
+const page_url = new URL('../docs/index.html', import.meta.url).href;
 const browser = await chromium.launch();
 const errors = [];
 

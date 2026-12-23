@@ -1,0 +1,1002 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Quiver puzzle game</title>
+    <meta name="claude:search" content="Quiver, a small arrow puzzle game for phones with ten levels. Tap an arrow to shoot it off the board; the arrows right beside it turn a quarter turn, so the order matters. Bright archery-target look in blue, red and gold. A sliding-arrow escape or clear-the-board logic puzzle with undo, restart and level select." />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#2487c9" />
+    <!-- Embedded font: Lilita One, copyright 2011 Juan Montoreano, SIL Open Font License 1.1 (openfontlicense.org) -->
+    <link rel="icon" href="data:," />
+    <script type="module" crossorigin>// \0vite/modulepreload-polyfill.js
+(function polyfill() {
+	const relList = document.createElement("link").relList;
+	if (relList && relList.supports && relList.supports("modulepreload")) return;
+	for (const link of document.querySelectorAll("link[rel=\"modulepreload\"]")) processPreload(link);
+	new MutationObserver((mutations) => {
+		for (const mutation of mutations) {
+			if (mutation.type !== "childList") continue;
+			for (const node of mutation.addedNodes) if (node.tagName === "LINK" && node.rel === "modulepreload") processPreload(node);
+		}
+	}).observe(document, {
+		childList: true,
+		subtree: true
+	});
+	function getFetchOpts(link) {
+		const fetchOpts = {};
+		if (link.integrity) fetchOpts.integrity = link.integrity;
+		if (link.referrerPolicy) fetchOpts.referrerPolicy = link.referrerPolicy;
+		if (link.crossOrigin === "use-credentials") fetchOpts.credentials = "include";
+		else if (link.crossOrigin === "anonymous") fetchOpts.credentials = "omit";
+		else fetchOpts.credentials = "same-origin";
+		return fetchOpts;
+	}
+	function processPreload(link) {
+		if (link.ep) return;
+		link.ep = true;
+		const fetchOpts = getFetchOpts(link);
+		fetch(link.href, fetchOpts);
+	}
+})();
+// src/levels.ts
+/** After editing, run the tests: they check that every level can be cleared. */
+var LEVELS = [
+	{
+		id: "first-flight",
+		name: "First flight",
+		hint: "Tap an arrow to shoot it off the board. Clear them all.",
+		layout: [
+			"^.>",
+			"...",
+			".v."
+		]
+	},
+	{
+		id: "in-the-way",
+		name: "In the way",
+		hint: "An arrow can’t leave while another is in its path.",
+		layout: [
+			">.v",
+			".^.",
+			"v.<"
+		]
+	},
+	{
+		id: "quarter-turn",
+		name: "Quarter turn",
+		hint: "When an arrow leaves, the ones right beside it turn clockwise.",
+		layout: [">.<", "v.."]
+	},
+	{
+		id: "side-step",
+		name: "Side step",
+		hint: "A turn can open a path or close one. Undo is always free.",
+		layout: [
+			">>.",
+			"^><",
+			"..>"
+		]
+	},
+	{
+		id: "ring",
+		name: "Ring",
+		hint: "Look at the neighbours before you shoot.",
+		layout: [
+			"vv^",
+			"^.>",
+			">v^"
+		]
+	},
+	{
+		id: "staircase",
+		name: "Staircase",
+		hint: "Diagonal arrows are not neighbours. They don’t turn.",
+		layout: [
+			"^v..",
+			"v<^.",
+			".<vv",
+			"..^>"
+		]
+	},
+	{
+		id: "drawbridge",
+		name: "Drawbridge",
+		hint: "Two arrows face to face? Turn one of them.",
+		layout: [
+			"v..>",
+			"v^<>",
+			">v>>",
+			"^..<"
+		]
+	},
+	{
+		id: "snowflake",
+		name: "Snowflake",
+		hint: "Which arrow would be hardest to free at the end?",
+		layout: [
+			"..v..",
+			".^^>.",
+			"<^.<<",
+			".vvv.",
+			"..v.."
+		]
+	},
+	{
+		id: "four-towers",
+		name: "Four towers",
+		hint: "Each tower turns only itself, but they block each other.",
+		layout: [
+			"<>.^^",
+			"^<.<^",
+			".....",
+			"v>.^>",
+			"v^.><"
+		]
+	},
+	{
+		id: "hourglass",
+		name: "Hourglass",
+		hint: "The last one. Take your time.",
+		layout: [
+			">^>v^",
+			".vv^.",
+			"..v..",
+			".<v^.",
+			"<^<^<"
+		]
+	}
+];
+// src/logic/rules.ts
+/** Change the twist here. The level tests then say which levels still work. */
+var RULES = { neighbourTurns: 1 };
+var STEP = {
+	0: [-1, 0],
+	1: [0, 1],
+	2: [1, 0],
+	3: [0, -1]
+};
+/** The nearest arrow in front of this one, or null if its way out is clear. */
+function findBlocker(board, arrow) {
+	const [dr, dc] = STEP[arrow.dir];
+	let nearest = null;
+	let nearestDistance = 1e400;
+	for (const other of board.arrows) {
+		const rows = other.row - arrow.row;
+		const cols = other.col - arrow.col;
+		const distance = rows * dr + cols * dc;
+		if ((dr === 0 ? rows === 0 : cols === 0) && distance > 0 && distance < nearestDistance) {
+			nearest = other;
+			nearestDistance = distance;
+		}
+	}
+	return nearest;
+}
+function tapArrow(board, id, rules = RULES) {
+	const arrow = board.arrows.find((a) => a.id === id);
+	if (!arrow) return { kind: "missing" };
+	const blocker = findBlocker(board, arrow);
+	if (blocker) return {
+		kind: "blocked",
+		blocker
+	};
+	const turned = [];
+	const arrows = board.arrows.filter((a) => a.id !== id).map((a) => {
+		if (!(Math.abs(a.row - arrow.row) + Math.abs(a.col - arrow.col) === 1) || rules.neighbourTurns % 4 === 0) return a;
+		turned.push(a.id);
+		return {
+			...a,
+			dir: (a.dir + rules.neighbourTurns) % 4
+		};
+	});
+	return {
+		kind: "left",
+		board: {
+			...board,
+			arrows
+		},
+		turned
+	};
+}
+var isWon = (board) => board.arrows.length === 0;
+var movableArrows = (board) => board.arrows.filter((a) => !findBlocker(board, a));
+/** Arrows remain, but none of them can leave. */
+var isStuck = (board) => !isWon(board) && movableArrows(board).length === 0;
+var SYMBOLS = "^>v<";
+/** Reads a level drawn with ^ > v < for arrows and . for empty cells. */
+function parseBoard(layout) {
+	const cols = layout[0]?.length ?? 0;
+	const arrows = [];
+	layout.forEach((line, row) => {
+		if (line.length !== cols) throw new Error(`Row ${row + 1} has a different width`);
+		[...line].forEach((symbol, col) => {
+			if (symbol === ".") return;
+			const dir = SYMBOLS.indexOf(symbol);
+			if (dir < 0) throw new Error(`Unknown symbol "${symbol}"`);
+			arrows.push({
+				id: arrows.length,
+				row,
+				col,
+				dir
+			});
+		});
+	});
+	return {
+		rows: layout.length,
+		cols,
+		arrows
+	};
+}
+// src/logic/game.ts
+/** One attempt at a level, with undo. */
+var Game = class {
+	constructor(layout) {
+		this.past = [];
+		this.start = parseBoard(layout);
+		this.board = this.start;
+	}
+	get taps() {
+		return this.past.map((step) => step.tapped);
+	}
+	tap(id) {
+		const result = tapArrow(this.board, id);
+		if (result.kind === "left") {
+			this.past.push({
+				board: this.board,
+				tapped: id
+			});
+			this.board = result.board;
+		}
+		return result;
+	}
+	undo() {
+		const step = this.past.pop();
+		if (!step) return false;
+		this.board = step.board;
+		return true;
+	}
+	restart() {
+		this.past = [];
+		this.board = this.start;
+	}
+	/** Plays saved taps again, stopping at the first that no longer fits the rules. */
+	replay(taps) {
+		this.restart();
+		for (const id of taps) if (this.tap(id).kind !== "left") return;
+	}
+};
+// src/logic/storage.ts
+var EMPTY_PROGRESS = {
+	current: "",
+	cleared: [],
+	attempt: null
+};
+var KEY = "quiver.progress.v1";
+/** Even reading `localStorage` can throw when a browser blocks it. */
+function deviceStore() {
+	try {
+		return globalThis.localStorage ?? null;
+	} catch {
+		return null;
+	}
+}
+function loadProgress(store) {
+	try {
+		const raw = JSON.parse(store?.getItem(KEY) ?? "null");
+		if (!raw || typeof raw !== "object") return EMPTY_PROGRESS;
+		const { current, cleared, attempt } = raw;
+		return {
+			current: typeof current === "string" ? current : "",
+			cleared: Array.isArray(cleared) ? cleared.filter((id) => typeof id === "string") : [],
+			attempt: readAttempt(attempt)
+		};
+	} catch {
+		return EMPTY_PROGRESS;
+	}
+}
+function readAttempt(raw) {
+	if (!raw || typeof raw !== "object") return null;
+	const { layout, taps } = raw;
+	if (typeof layout !== "string" || !Array.isArray(taps)) return null;
+	return {
+		layout,
+		taps: taps.filter((id) => typeof id === "number")
+	};
+}
+/** Returns false if the device would not keep it. */
+function saveProgress(store, progress) {
+	if (!store) return false;
+	try {
+		store.setItem(KEY, JSON.stringify(progress));
+		return true;
+	} catch {
+		return false;
+	}
+}
+// src/ui/board-view.ts
+/** Drawn pointing up; the direction is added by turning it. */
+var ARROW_SVG = `<svg viewBox="0 0 64 64" aria-hidden="true">
+  <path d="M32 20V54" stroke="#20242c" stroke-width="11" stroke-linecap="round"/>
+  <path d="M32 20V54" stroke="#c98a4b" stroke-width="5" stroke-linecap="round"/>
+  <path class="feather" d="M32 38 21 46V59L32 52 43 59V46Z"/>
+  <path class="feather" d="M32 5 52 30Q42 27 32 27 22 27 12 30Z"/>
+</svg>`;
+var DIRECTION_NAMES = [
+	"up",
+	"right",
+	"down",
+	"left"
+];
+/** Draws a board and animates changes. It never decides what a tap does. */
+var BoardView = class {
+	constructor(root, onTap) {
+		this.sprites = /* @__PURE__ */ new Map();
+		this.root = root;
+		this.onTap = onTap;
+	}
+	/** Shows a new level from scratch. */
+	show(board) {
+		this.sprites.clear();
+		this.root.replaceChildren();
+		this.root.style.setProperty("--rows", String(board.rows));
+		this.root.style.setProperty("--cols", String(board.cols));
+		for (let row = 0; row < board.rows; row++) for (let col = 0; col < board.cols; col++) {
+			const cell = document.createElement("div");
+			cell.className = "cell";
+			place(cell, row, col);
+			this.root.append(cell);
+		}
+		for (const arrow of board.arrows) this.add(arrow);
+	}
+	/** Moves the picture to another position of the same level (undo, restart). */
+	sync(board) {
+		this.root.querySelectorAll(".leaving").forEach((el) => el.remove());
+		for (const arrow of board.arrows) if (this.sprites.has(arrow.id)) this.point(arrow);
+		else this.flyIn(arrow);
+	}
+	/** Slides an arrow away and turns its neighbours. Resolves once it is gone. */
+	async leave(arrow, result) {
+		const sprite = this.sprites.get(arrow.id);
+		if (!sprite) return;
+		this.sprites.delete(arrow.id);
+		const { button } = sprite;
+		const hadFocus = document.activeElement === button;
+		button.classList.add("leaving");
+		button.tabIndex = -1;
+		if (hadFocus) this.focusNearest(arrow, result.board);
+		for (const next of result.board.arrows) {
+			if (!result.turned.includes(next.id)) continue;
+			this.point(next);
+			if (!calm()) this.sprites.get(next.id)?.button.animate([
+				{ scale: "1" },
+				{ scale: "1.14" },
+				{ scale: "1" }
+			], {
+				duration: 320,
+				easing: "ease-out"
+			});
+		}
+		await finished(button.animate(calm() ? [{ opacity: 1 }, { opacity: 0 }] : [
+			{ translate: "0 0" },
+			{
+				translate: shift(arrow, -7),
+				offset: .18,
+				easing: "cubic-bezier(.5,0,.9,.6)"
+			},
+			{ translate: shift(arrow, exitDistance()) }
+		], {
+			duration: calm() ? 150 : 460,
+			fill: "forwards"
+		}));
+		button.remove();
+	}
+	/** The tapped arrow strains forward and quivers; the one in its way flinches. */
+	blocked(arrow, blocker) {
+		const button = this.sprites.get(arrow.id)?.button;
+		const other = this.sprites.get(blocker.id)?.button;
+		if (calm()) {
+			other?.animate([
+				{ opacity: 1 },
+				{ opacity: .35 },
+				{ opacity: 1 }
+			], 400);
+			return;
+		}
+		button?.animate([
+			{
+				translate: "0 0",
+				rotate: "0deg"
+			},
+			{
+				translate: shift(arrow, 9),
+				rotate: "0deg",
+				offset: .2
+			},
+			{
+				translate: shift(arrow, 6),
+				rotate: "-9deg",
+				offset: .35
+			},
+			{
+				translate: shift(arrow, 5),
+				rotate: "8deg",
+				offset: .5
+			},
+			{
+				translate: shift(arrow, 3),
+				rotate: "-6deg",
+				offset: .65
+			},
+			{
+				translate: shift(arrow, 1),
+				rotate: "4deg",
+				offset: .8
+			},
+			{
+				translate: "0 0",
+				rotate: "0deg"
+			}
+		], {
+			duration: 420,
+			easing: "ease-out"
+		});
+		other?.animate([
+			{ scale: "1" },
+			{ scale: "0.8" },
+			{ scale: "1.08" },
+			{ scale: "1" }
+		], {
+			duration: 340,
+			delay: 70,
+			easing: "ease-out"
+		});
+	}
+	add(arrow) {
+		const button = document.createElement("button");
+		button.type = "button";
+		button.className = "arrow";
+		button.innerHTML = ARROW_SVG;
+		place(button, arrow.row, arrow.col);
+		button.addEventListener("click", () => this.onTap(arrow.id));
+		const sprite = {
+			button,
+			svg: button.querySelector("svg"),
+			angle: arrow.dir * 90
+		};
+		this.sprites.set(arrow.id, sprite);
+		this.point(arrow);
+		this.root.append(button);
+		return sprite;
+	}
+	flyIn(arrow) {
+		const { button } = this.add(arrow);
+		button.animate(calm() ? [{ opacity: 0 }, { opacity: 1 }] : [{ translate: shift(arrow, exitDistance()) }, { translate: "0 0" }], {
+			duration: calm() ? 150 : 300,
+			easing: "cubic-bezier(.1,.7,.3,1)"
+		});
+	}
+	point(arrow) {
+		const sprite = this.sprites.get(arrow.id);
+		if (!sprite) return;
+		const now = (sprite.angle % 360 + 360) % 360;
+		let turn = arrow.dir * 90 - now;
+		if (turn > 180) turn -= 360;
+		if (turn < -180) turn += 360;
+		sprite.angle += turn;
+		sprite.svg.style.transform = `rotate(${sprite.angle}deg)`;
+		sprite.button.dataset.dir = String(arrow.dir);
+		sprite.button.dataset.id = String(arrow.id);
+		sprite.button.setAttribute("aria-label", `Arrow pointing ${DIRECTION_NAMES[arrow.dir]}, row ${arrow.row + 1}, column ${arrow.col + 1}`);
+	}
+	focusNearest(from, board) {
+		const distance = (a) => Math.abs(a.row - from.row) + Math.abs(a.col - from.col);
+		const nearest = [...board.arrows].sort((a, b) => distance(a) - distance(b))[0];
+		if (nearest) this.sprites.get(nearest.id)?.button.focus({ preventScroll: true });
+	}
+};
+var calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Far enough to be off any screen, whichever way it goes. */
+var exitDistance = () => Math.max(innerWidth, innerHeight);
+function shift(arrow, distance) {
+	const [row, col] = STEP[arrow.dir];
+	return `${col * distance}px ${row * distance}px`;
+}
+function place(el, row, col) {
+	el.style.setProperty("--row", String(row));
+	el.style.setProperty("--col", String(col));
+}
+/** An animation cancelled halfway (undo, new level) counts as finished. */
+var finished = (animation) => animation.finished.catch(() => void 0);
+// src/main.ts
+var el = (id) => document.getElementById(id);
+var message = el("message");
+var undoButton = el("undo");
+var restartButton = el("restart");
+var levelsDialog = el("levels");
+var wonDialog = el("won");
+var store = deviceStore();
+var saved = loadProgress(store);
+var cleared = new Set(saved.cleared.filter((id) => LEVELS.some((level) => level.id === id)));
+var canSave = store !== null;
+var index = Math.max(0, LEVELS.findIndex((level) => level.id === saved.current));
+var game = new Game(currentLevel().layout);
+var view = new BoardView(el("board"), tap);
+function currentLevel() {
+	return LEVELS[index];
+}
+function save() {
+	const { id, layout } = currentLevel();
+	const attempt = isWon(game.board) ? null : {
+		layout: layout.join("/"),
+		taps: game.taps
+	};
+	canSave = saveProgress(store, {
+		current: id,
+		cleared: [...cleared],
+		attempt
+	});
+}
+/** Everything around the board that depends on the position. */
+function refresh() {
+	const stuck = isStuck(game.board);
+	const started = game.taps.length > 0;
+	message.classList.toggle("alert", stuck);
+	message.textContent = stuck ? "No arrow can leave now. Undo a few steps, or restart." : isWon(game.board) ? "Level cleared!" : currentLevel().hint;
+	undoButton.disabled = !started;
+	restartButton.disabled = !started;
+	undoButton.classList.toggle("nudge", stuck);
+}
+function openLevel(next, taps = []) {
+	index = next;
+	const level = currentLevel();
+	game = new Game(level.layout);
+	game.replay(taps);
+	el("level-name").textContent = level.name;
+	el("level-count").textContent = `Level ${index + 1} of ${LEVELS.length}`;
+	view.show(game.board);
+	refresh();
+	save();
+}
+function tap(id) {
+	const arrow = game.board.arrows.find((a) => a.id === id);
+	if (!arrow) return;
+	const result = game.tap(id);
+	if (result.kind === "blocked") view.blocked(arrow, result.blocker);
+	if (result.kind !== "left") return;
+	const won = isWon(result.board);
+	if (won) cleared.add(currentLevel().id);
+	refresh();
+	save();
+	view.leave(arrow, result).then(() => {
+		if (won && game.board === result.board && !levelsDialog.open) showWon();
+	});
+}
+function showWon() {
+	const last = index === LEVELS.length - 1;
+	const all = LEVELS.every((level) => cleared.has(level.id));
+	el("won-title").textContent = all ? "Every level cleared!" : "Level cleared!";
+	el("won-text").textContent = all ? "You have finished the whole prototype." : `${cleared.size} of ${LEVELS.length} levels done.`;
+	el("next").textContent = last || all ? "Choose a level" : "Next level";
+	wonDialog.showModal();
+}
+function showLevels() {
+	el("levels-note").textContent = canSave ? `${cleared.size} of ${LEVELS.length} levels cleared` : "This browser is not saving progress, so it will be lost when you close the page.";
+	el("level-list").replaceChildren(...LEVELS.map((level, i) => {
+		const button = document.createElement("button");
+		button.type = "button";
+		button.textContent = `${i + 1}. ${level.name}`;
+		if (cleared.has(level.id)) {
+			button.className = "cleared";
+			const note = document.createElement("small");
+			note.textContent = "Cleared";
+			button.append(note);
+		}
+		if (i === index) button.setAttribute("aria-current", "true");
+		button.addEventListener("click", () => {
+			levelsDialog.close();
+			if (i !== index || isWon(game.board)) openLevel(i);
+		});
+		const item = document.createElement("li");
+		item.append(button);
+		return item;
+	}));
+	levelsDialog.showModal();
+}
+undoButton.addEventListener("click", () => {
+	if (!game.undo()) return;
+	view.sync(game.board);
+	refresh();
+	save();
+});
+restartButton.addEventListener("click", () => {
+	game.restart();
+	view.sync(game.board);
+	refresh();
+	save();
+});
+el("open-levels").addEventListener("click", showLevels);
+el("close-levels").addEventListener("click", () => levelsDialog.close());
+el("again").addEventListener("click", () => {
+	wonDialog.close();
+	openLevel(index);
+});
+el("next").addEventListener("click", () => {
+	const choose = el("next").textContent !== "Next level";
+	wonDialog.close();
+	if (choose) showLevels();
+	else openLevel(index + 1);
+});
+var resumes = saved.attempt?.layout === currentLevel().layout.join("/");
+openLevel(index, resumes ? saved.attempt?.taps : []);</script>
+    <style rel="stylesheet" crossorigin>@font-face {
+  font-family: 'Lilita One';
+  src: url('data:font/woff2;base64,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') format('woff2');
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  --field: #2487c9;
+  --ring-blue: #1b75bb;
+  --ring-red: #df3a2f;
+  --ring-gold: #fbbf24;
+  --paper: #fffaf0;
+  --cell: #efe6d3;
+  --hole: #d9ccb2;
+  --ink: #20242c;
+  --edge: #8a5a2b;
+  --edge-dark: #5e3a18;
+  --display: 'Lilita One', 'Arial Rounded MT Bold', system-ui, sans-serif;
+}
+
+/* The same tournament at night: only the field around the board goes dark. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --field: #0d2f4d;
+    --ring-blue: #123d62;
+    --ring-red: #a82a22;
+    --ring-gold: #d79c14;
+    --paper: #f3ead8;
+    --cell: #e2d6bd;
+    --hole: #c9ba9b;
+  }
+}
+:root[data-theme='dark'] {
+  --field: #0d2f4d;
+  --ring-blue: #123d62;
+  --ring-red: #a82a22;
+  --ring-gold: #d79c14;
+  --paper: #f3ead8;
+  --cell: #e2d6bd;
+  --hole: #c9ba9b;
+}
+
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+html,
+body {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--field);
+  color: var(--ink);
+  font: 17px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  overflow-x: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+h1,
+h2,
+p,
+ol {
+  margin: 0;
+  padding: 0;
+}
+
+#app {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  height: 100%;
+  min-height: 440px;
+  padding: 16px;
+  overflow: hidden;
+}
+header,
+#message,
+footer {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 520px;
+  margin-inline: auto;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: #fff;
+}
+h1 {
+  font: 400 34px/1.05 var(--display);
+}
+#message {
+  display: grid;
+  place-items: center;
+  min-height: 66px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--paper);
+  text-align: center;
+  text-wrap: balance;
+}
+#message.alert {
+  background: #ffd9d3;
+  color: #7a1109;
+  font-weight: 600;
+}
+
+button {
+  font: 400 20px/1 var(--display);
+  color: var(--ink);
+  touch-action: manipulation;
+  cursor: pointer;
+}
+header button,
+footer button,
+dialog > button {
+  min-height: 52px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 5px 0 rgb(0 0 0 / 0.28);
+}
+header button:active,
+footer button:active,
+dialog > button:active {
+  transform: translateY(4px);
+  box-shadow: 0 1px 0 rgb(0 0 0 / 0.28);
+}
+button:focus-visible {
+  outline: 4px solid #fff;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 9px var(--ink);
+}
+footer {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding-bottom: 5px;
+}
+footer button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+footer button.nudge {
+  background: var(--ring-gold);
+}
+
+/* The board sizes itself to whichever runs out first, width or height. */
+#stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+#target {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 190vmax;
+  height: 190vmax;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(
+    circle,
+    var(--ring-gold) 0 min(53cqw, 46cqh),
+    var(--ring-red) calc(min(53cqw, 46cqh) + 1px) min(64cqw, 56cqh),
+    var(--ring-blue) calc(min(64cqw, 56cqh) + 1px) min(88cqw, 78cqh),
+    var(--field) calc(min(88cqw, 78cqh) + 1px)
+  );
+}
+#board {
+  --size: min(
+    84px,
+    (100cqw - 24px) / var(--cols),
+    (100cqh - 32px) / var(--rows)
+  );
+  position: relative;
+  box-sizing: content-box;
+  width: calc(var(--size) * var(--cols));
+  height: calc(var(--size) * var(--rows));
+  padding: 4px;
+  border: 8px solid var(--edge);
+  border-radius: 20px;
+  background: var(--paper);
+  box-shadow: 0 8px 0 var(--edge-dark);
+}
+.cell,
+.arrow {
+  position: absolute;
+  left: calc(4px + var(--size) * var(--col));
+  top: calc(4px + var(--size) * var(--row));
+  width: var(--size);
+  height: var(--size);
+}
+.cell::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 12px;
+  background: radial-gradient(circle, var(--hole) 0 9%, var(--cell) 10%);
+}
+
+.arrow {
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+}
+.arrow.leaving {
+  z-index: 2;
+  pointer-events: none;
+}
+.arrow:focus-visible {
+  outline: 4px solid var(--ink);
+  outline-offset: -4px;
+  box-shadow: none;
+}
+.arrow svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  transition: transform 0.32s cubic-bezier(0.3, 1.7, 0.5, 1);
+}
+.arrow:active svg {
+  filter: brightness(1.12);
+}
+.arrow .feather {
+  fill: var(--tone);
+  stroke: var(--ink);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  transition: fill 0.32s;
+}
+/* Colour follows direction, so a turn shows as a change of colour too. */
+.arrow[data-dir='0'] {
+  --tone: #e23d31;
+}
+.arrow[data-dir='1'] {
+  --tone: #fbb917;
+}
+.arrow[data-dir='2'] {
+  --tone: #2f8fe0;
+}
+.arrow[data-dir='3'] {
+  --tone: #ffffff;
+}
+
+dialog {
+  width: min(400px, calc(100vw - 32px));
+  max-height: calc(100% - 32px);
+  padding: 24px 20px;
+  border: 8px solid var(--edge);
+  border-radius: 24px;
+  background: var(--paper);
+  color: var(--ink);
+  text-align: center;
+  overflow-y: auto;
+}
+dialog::backdrop {
+  background: rgb(8 28 48 / 0.72);
+}
+dialog h2 {
+  font: 400 36px/1.05 var(--display);
+}
+dialog p {
+  margin: 8px 0 18px;
+}
+dialog svg {
+  display: block;
+  width: 120px;
+  margin: 0 auto 12px;
+}
+dialog > button {
+  width: 100%;
+  margin-top: 12px;
+  background: var(--cell);
+}
+#next {
+  background: var(--ring-gold);
+}
+#level-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  list-style: none;
+}
+#level-list button {
+  display: grid;
+  gap: 4px;
+  align-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 66px;
+  padding: 8px 2px;
+  font-size: 17px;
+  border: 3px solid var(--cell);
+  border-radius: 14px;
+  background: var(--cell);
+}
+#level-list button.cleared {
+  background: var(--ring-gold);
+  border-color: var(--ring-gold);
+}
+#level-list button[aria-current] {
+  border-color: var(--ink);
+}
+#level-list small {
+  font: 14px/1.2 system-ui, sans-serif;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arrow svg,
+  .arrow .feather {
+    transition: none;
+  }
+}
+/*$vite$:1*/</style>
+  </head>
+  <body>
+    <main id="app">
+      <header>
+        <div>
+          <h1 id="level-name"></h1>
+          <p id="level-count"></p>
+        </div>
+        <button id="open-levels" type="button">Levels</button>
+      </header>
+      <p id="message" role="status"></p>
+      <div id="stage">
+        <div id="target" aria-hidden="true"></div>
+        <div id="board" role="group" aria-label="Board"></div>
+      </div>
+      <footer>
+        <button id="undo" type="button">Undo</button>
+        <button id="restart" type="button">Restart</button>
+      </footer>
+    </main>
+
+    <dialog id="levels" aria-labelledby="levels-title">
+      <h2 id="levels-title">Quiver</h2>
+      <p id="levels-note"></p>
+      <ol id="level-list"></ol>
+      <button id="close-levels" type="button">Back to the board</button>
+    </dialog>
+
+    <dialog id="won" aria-labelledby="won-title">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <circle cx="56" cy="64" r="52" fill="#1b75bb" />
+        <circle cx="56" cy="64" r="39" fill="#df3a2f" />
+        <circle cx="56" cy="64" r="26" fill="#fbbf24" />
+        <circle cx="56" cy="64" r="12" fill="#fff3c4" />
+        <path d="M56 64 98 22" stroke="#3b2414" stroke-width="7" stroke-linecap="round" />
+        <path d="M88 32V12l14-10v16h16l-10 14z" fill="#fff" stroke="#20242c" stroke-width="4" stroke-linejoin="round" />
+      </svg>
+      <h2 id="won-title"></h2>
+      <p id="won-text"></p>
+      <button id="next" type="button"></button>
+      <button id="again" type="button">Play again</button>
+    </dialog>
+  </body>
+</html>

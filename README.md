@@ -6,7 +6,16 @@ A small puzzle game for phones that runs in a web browser. No account, no server
 arrow is in its path, it quivers and stays. When an arrow leaves, the arrows directly
 beside it (not diagonally) turn a quarter turn clockwise. Clear the board to win.
 
-## Run it
+## Play it
+
+Once GitHub Pages is switched on for this repository, the game is at
+<https://tangerinenektarine.github.io/quivergame/>. It works on phones and computers.
+
+Pages serves `docs/index.html`, which is made by `npm run build`. After changing the game,
+run the build and commit `docs/` too. To switch Pages on: Settings > Pages > Deploy from a
+branch > `main`, `/docs`.
+
+## Run it on your computer
 
 You need [Node.js](https://nodejs.org) 22.18 or newer.
 
@@ -19,7 +28,7 @@ Open the address it prints. A phone on the same Wi-Fi can use the "Network" addr
 
 | Command | What it does |
 | --- | --- |
-| `npm run build` | Makes the whole game as one file, `dist/index.html`, which also works offline |
+| `npm run build` | Makes the whole game as one file, `docs/index.html`, which also works offline |
 | `npm test` | Checks the rules, saving, and that every level can be cleared |
 | `npm run play` | Plays the built game in a phone-sized browser (needs Playwright with Chromium) |
 | `npm run design -- 0.2 "##.#/####/.##."` | Suggests a new level for a shape; a lower number is harder |
