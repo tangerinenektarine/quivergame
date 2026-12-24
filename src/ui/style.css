@@ -95,7 +95,30 @@ header {
   color: #fff;
 }
 h1 {
-  font: 400 34px/1.05 var(--display);
+  font: 400 29px/1.05 var(--display);
+}
+#menu {
+  display: flex;
+  flex: none;
+  gap: 10px;
+}
+#sound {
+  width: 52px;
+  padding: 0 11px;
+}
+#sound svg {
+  display: block;
+}
+#sound .waves,
+#sound .off {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+#sound[aria-pressed='true'] .off,
+#sound[aria-pressed='false'] .waves {
+  display: none;
 }
 #message {
   display: grid;
