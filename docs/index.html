@@ -312,6 +312,7 @@ var EMPTY_PROGRESS = {
 	attempt: null
 };
 var KEY = "quiver.progress.v1";
+var SOUND_KEY = "quiver.sound.v1";
 /** Even reading `localStorage` can throw when a browser blocks it. */
 function deviceStore() {
 	try {
@@ -342,6 +343,19 @@ function readAttempt(raw) {
 		layout,
 		taps: taps.filter((id) => typeof id === "number")
 	};
+}
+/** Sound is on unless the player switched it off. */
+function loadMuted(store) {
+	try {
+		return store?.getItem(SOUND_KEY) === "off";
+	} catch {
+		return false;
+	}
+}
+function saveMuted(store, muted) {
+	try {
+		store?.setItem(SOUND_KEY, muted ? "off" : "on");
+	} catch {}
 }
 /** Returns false if the device would not keep it. */
 function saveProgress(store, progress) {
@@ -569,17 +583,134 @@ function place(el, row, col) {
 }
 /** An animation cancelled halfway (undo, new level) counts as finished. */
 var finished = (animation) => animation.finished.catch(() => void 0);
+// src/ui/sound.ts
+var SoundPlayer = class {
+	constructor(muted) {
+		this.context = null;
+		this.muted = muted;
+	}
+	/** Must first be called from a tap: browsers keep audio off until then. */
+	play(sound) {
+		if (this.muted) return;
+		try {
+			this.context ??= createContext();
+			if (this.context.state !== "running") this.context.resume().catch(() => void 0);
+			schedule(this.context, sound, this.context.currentTime);
+		} catch {}
+	}
+};
+function createContext() {
+	const { audioSession } = navigator;
+	if (audioSession) audioSession.type = "ambient";
+	return new AudioContext({ latencyHint: "interactive" });
+}
+/** Exported so that a sound can also be rendered and measured without speakers. */
+function schedule(context, sound, at) {
+	if (sound.kind === "leave") {
+		tone(context, {
+			at,
+			type: "triangle",
+			from: 330,
+			to: 165,
+			length: .13,
+			volume: .42
+		});
+		noise(context, {
+			at: at + .04,
+			filter: "bandpass",
+			from: 700,
+			to: 3200,
+			length: .32,
+			volume: 1
+		});
+		for (let i = 0; i < sound.turns; i++) tone(context, {
+			at: at + .12 + i * .045,
+			type: "triangle",
+			from: 1500,
+			to: 900,
+			length: .035,
+			volume: .24
+		});
+	} else if (sound.kind === "blocked") {
+		tone(context, {
+			at,
+			type: "triangle",
+			from: 340,
+			to: 140,
+			length: .17,
+			volume: .42
+		});
+		noise(context, {
+			at,
+			filter: "lowpass",
+			from: 900,
+			to: 200,
+			length: .07,
+			volume: .45
+		});
+	} else [
+		523.25,
+		659.25,
+		783.99,
+		1046.5
+	].forEach((pitch, i) => {
+		const length = i === 3 ? .6 : .2;
+		tone(context, {
+			at: at + i * .1,
+			type: "triangle",
+			from: pitch,
+			to: pitch,
+			length,
+			volume: .28
+		});
+	});
+}
+function tone(context, shape) {
+	const source = context.createOscillator();
+	source.type = shape.type;
+	glide(source.frequency, shape);
+	source.connect(envelope(context, shape));
+	source.start(shape.at);
+	source.stop(shape.at + shape.length + .02);
+}
+function noise(context, shape) {
+	const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * shape.length), context.sampleRate);
+	const samples = buffer.getChannelData(0);
+	for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+	const source = context.createBufferSource();
+	source.buffer = buffer;
+	const filter = context.createBiquadFilter();
+	filter.type = shape.filter;
+	glide(filter.frequency, shape);
+	source.connect(filter).connect(envelope(context, shape));
+	source.start(shape.at);
+}
+function glide(param, { at, from, to, length }) {
+	param.setValueAtTime(from, at);
+	param.exponentialRampToValueAtTime(to, at + length);
+}
+/** Quick start and smooth end, so that nothing clicks or pops. */
+function envelope(context, { at, length, volume }) {
+	const gain = context.createGain();
+	gain.gain.setValueAtTime(1e-4, at);
+	gain.gain.exponentialRampToValueAtTime(volume, at + Math.min(.012, length / 4));
+	gain.gain.exponentialRampToValueAtTime(1e-4, at + length);
+	gain.connect(context.destination);
+	return gain;
+}
 // src/main.ts
 var el = (id) => document.getElementById(id);
 var message = el("message");
 var undoButton = el("undo");
 var restartButton = el("restart");
 var hintButton = el("hint");
+var soundButton = el("sound");
 var levelsDialog = el("levels");
 var wonDialog = el("won");
 var store = deviceStore();
 var saved = loadProgress(store);
 var cleared = new Set(saved.cleared.filter((id) => LEVELS.some((level) => level.id === id)));
+var sounds = new SoundPlayer(loadMuted(store));
 var canSave = store !== null;
 var messageTimer = 0;
 /** After a hint says the board is lost: how many taps the Hint button will undo. */
@@ -652,6 +783,7 @@ function tap(id) {
 	const result = game.tap(id);
 	if (result.kind === "blocked") {
 		view.blocked(arrow, result.blocker);
+		sounds.play({ kind: "blocked" });
 		if (!isStuck(game.board)) {
 			message.textContent = "The glowing arrow is in the way.";
 			clearTimeout(messageTimer);
@@ -659,6 +791,10 @@ function tap(id) {
 		}
 	}
 	if (result.kind !== "left") return;
+	sounds.play({
+		kind: "leave",
+		turns: result.turned.length
+	});
 	const won = isWon(result.board);
 	if (won) cleared.add(currentLevel().id);
 	refresh();
@@ -673,6 +809,7 @@ function showWon() {
 	el("won-title").textContent = all ? "Every level cleared!" : "Level cleared!";
 	el("won-text").textContent = all ? "You have finished the whole prototype." : `${cleared.size} of ${LEVELS.length} levels done.`;
 	el("next").textContent = last || all ? "Choose a level" : "Next level";
+	sounds.play({ kind: "won" });
 	wonDialog.showModal();
 }
 function showLevels() {
@@ -720,6 +857,19 @@ hintButton.addEventListener("click", (event) => {
 	refresh();
 	save();
 });
+function showSound() {
+	soundButton.setAttribute("aria-pressed", String(!sounds.muted));
+}
+soundButton.addEventListener("click", () => {
+	sounds.muted = !sounds.muted;
+	saveMuted(store, sounds.muted);
+	showSound();
+	sounds.play({
+		kind: "leave",
+		turns: 0
+	});
+});
+showSound();
 el("open-levels").addEventListener("click", showLevels);
 el("close-levels").addEventListener("click", () => levelsDialog.close());
 el("again").addEventListener("click", () => {
@@ -831,7 +981,30 @@ header {
   color: #fff;
 }
 h1 {
-  font: 400 34px/1.05 var(--display);
+  font: 400 29px/1.05 var(--display);
+}
+#menu {
+  display: flex;
+  flex: none;
+  gap: 10px;
+}
+#sound {
+  width: 52px;
+  padding: 0 11px;
+}
+#sound svg {
+  display: block;
+}
+#sound .waves,
+#sound .off {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+#sound[aria-pressed='true'] .off,
+#sound[aria-pressed='false'] .waves {
+  display: none;
 }
 #message {
   display: grid;
@@ -1111,7 +1284,16 @@ dialog > button {
           <h1 id="level-name"></h1>
           <p id="level-count"></p>
         </div>
-        <button id="open-levels" type="button">Levels</button>
+        <div id="menu">
+          <button id="sound" type="button" aria-label="Sound" aria-pressed="true">
+            <svg viewBox="0 0 32 32" aria-hidden="true">
+              <path d="M4 12h6l8-7v22l-8-7H4z" fill="currentColor" />
+              <path class="waves" d="M22 11q4 5 0 10M25.5 7q7 9 0 18" />
+              <path class="off" d="M22 12l7 8M29 12l-7 8" />
+            </svg>
+          </button>
+          <button id="open-levels" type="button">Levels</button>
+        </div>
       </header>
       <p id="message" role="status"></p>
       <div id="stage">

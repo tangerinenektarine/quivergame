@@ -12,6 +12,7 @@ export interface Progress {
 export const EMPTY_PROGRESS: Progress = { current: '', cleared: [], attempt: null };
 
 const KEY = 'quiver.progress.v1';
+const SOUND_KEY = 'quiver.sound.v1';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -44,6 +45,23 @@ function readAttempt(raw: unknown): Progress['attempt'] {
   const { layout, taps } = raw as Record<string, unknown>;
   if (typeof layout !== 'string' || !Array.isArray(taps)) return null;
   return { layout, taps: taps.filter((id) => typeof id === 'number') };
+}
+
+/** Sound is on unless the player switched it off. */
+export function loadMuted(store: Store | null): boolean {
+  try {
+    return store?.getItem(SOUND_KEY) === 'off';
+  } catch {
+    return false;
+  }
+}
+
+export function saveMuted(store: Store | null, muted: boolean): void {
+  try {
+    store?.setItem(SOUND_KEY, muted ? 'off' : 'on');
+  } catch {
+    // It still applies until the page is closed.
+  }
 }
 
 /** Returns false if the device would not keep it. */

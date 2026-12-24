@@ -2,20 +2,23 @@ import './ui/style.css';
 import { LEVELS } from './levels.ts';
 import { Game } from './logic/game.ts';
 import { isStuck, isWon } from './logic/rules.ts';
-import { deviceStore, loadProgress, saveProgress } from './logic/storage.ts';
+import { deviceStore, loadMuted, loadProgress, saveMuted, saveProgress } from './logic/storage.ts';
 import { BLOCKER_SHOWN_MS, BoardView } from './ui/board-view.ts';
+import { SoundPlayer } from './ui/sound.ts';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const message = el('message');
 const undoButton = el<HTMLButtonElement>('undo');
 const restartButton = el<HTMLButtonElement>('restart');
 const hintButton = el<HTMLButtonElement>('hint');
+const soundButton = el<HTMLButtonElement>('sound');
 const levelsDialog = el<HTMLDialogElement>('levels');
 const wonDialog = el<HTMLDialogElement>('won');
 
 const store = deviceStore();
 const saved = loadProgress(store);
 const cleared = new Set(saved.cleared.filter((id) => LEVELS.some((level) => level.id === id)));
+const sounds = new SoundPlayer(loadMuted(store));
 let canSave = store !== null;
 let messageTimer = 0;
 /** After a hint says the board is lost: how many taps the Hint button will undo. */
@@ -96,6 +99,7 @@ function tap(id: number): void {
   const result = game.tap(id);
   if (result.kind === 'blocked') {
     view.blocked(arrow, result.blocker);
+    sounds.play({ kind: 'blocked' });
     // "No arrow can leave" matters more than which arrow is in the way.
     if (!isStuck(game.board)) {
       message.textContent = 'The glowing arrow is in the way.';
@@ -104,6 +108,7 @@ function tap(id: number): void {
     }
   }
   if (result.kind !== 'left') return;
+  sounds.play({ kind: 'leave', turns: result.turned.length });
 
   const won = isWon(result.board);
   if (won) cleared.add(currentLevel().id);
@@ -123,6 +128,7 @@ function showWon(): void {
     ? 'You have finished the whole prototype.'
     : `${cleared.size} of ${LEVELS.length} levels done.`;
   el('next').textContent = last || all ? 'Choose a level' : 'Next level';
+  sounds.play({ kind: 'won' });
   wonDialog.showModal();
 }
 
@@ -177,6 +183,17 @@ hintButton.addEventListener('click', (event) => {
   refresh();
   save();
 });
+function showSound(): void {
+  soundButton.setAttribute('aria-pressed', String(!sounds.muted));
+}
+soundButton.addEventListener('click', () => {
+  sounds.muted = !sounds.muted;
+  saveMuted(store, sounds.muted);
+  showSound();
+  // Confirms that sound works, and how loud it is.
+  sounds.play({ kind: 'leave', turns: 0 });
+});
+showSound();
 el('open-levels').addEventListener('click', showLevels);
 el('close-levels').addEventListener('click', () => levelsDialog.close());
 el('again').addEventListener('click', () => {

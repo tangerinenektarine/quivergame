@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_PROGRESS, loadProgress, saveProgress } from '../src/logic/storage.ts';
+import { EMPTY_PROGRESS, loadMuted, loadProgress, saveMuted, saveProgress } from '../src/logic/storage.ts';
 
 function memoryStore(initial: string | null = null) {
   let value = initial;
@@ -24,6 +24,17 @@ describe('saved progress', () => {
     }
     expect(saveProgress(null, EMPTY_PROGRESS)).toBe(false);
     expect(saveProgress(blocked, EMPTY_PROGRESS)).toBe(false);
+  });
+
+  it('remembers the sound setting, and defaults to on', () => {
+    const store = memoryStore();
+    expect(loadMuted(store)).toBe(false);
+    saveMuted(store, true);
+    expect(loadMuted(store)).toBe(true);
+    saveMuted(store, false);
+    expect(loadMuted(store)).toBe(false);
+    expect(loadMuted(null)).toBe(false);
+    expect(() => saveMuted(null, true)).not.toThrow();
   });
 
   it('drops parts that make no sense', () => {

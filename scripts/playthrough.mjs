@@ -251,7 +251,53 @@ async function useHints(options, name) {
   console.log(`Hints work (${name})`);
 }
 
+/** Counts the sounds that are started, since nobody is listening. */
+async function useSound() {
+  const page = await open({}, () => {
+    window.started = 0;
+    for (const type of [OscillatorNode, AudioBufferSourceNode]) {
+      const start = type.prototype.start;
+      type.prototype.start = function (...args) {
+        window.started++;
+        return start.apply(this, args);
+      };
+    }
+  });
+  const heard = () => page.evaluate(() => window.started);
+  const expectSounds = async (count, what) => {
+    const before = await heard();
+    await what();
+    assert.equal((await heard()) - before, count);
+  };
+  await pickLevel(page, 3);
+  assert.equal(await heard(), 0, 'nothing may sound before the first tap on the board');
+  await expectSounds(2, () => arrow(page, 0).tap()); // thud
+  await expectSounds(3, () => arrow(page, 2).tap()); // string, whoosh and one turn
+  await expectSounds(2, () => arrow(page, 0).tap());
+  await expectSounds(6, async () => {
+    await arrow(page, 1).tap();
+    await page.waitForSelector('#won[open]'); // plus a four-note fanfare
+  });
+  await page.tap('#again');
+  await page.tap('#sound');
+  await shot(page, 'muted');
+  await expectSounds(0, () => arrow(page, 2).tap());
+  await page.reload();
+  assert.equal(await page.getAttribute('#sound', 'aria-pressed'), 'false');
+  await expectSounds(0, () => arrow(page, 0).tap());
+  await expectSounds(2, () => page.tap('#sound'));
+
+  // A browser without audio must not break the game.
+  const silent = await open({}, () => {
+    delete window.AudioContext;
+  });
+  await arrow(silent, 0).tap();
+  assert.equal(await count(silent), 2);
+  console.log('Sound, mute and playing without audio work');
+}
+
 await Promise.all([
+  useSound(),
   useHints({}, 'hint'),
   useHints({ viewport: { width: 320, height: 568 }, reducedMotion: 'reduce', colorScheme: 'dark' }, 'hint-small'),
   playAllLevels(),
